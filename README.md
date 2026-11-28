@@ -1,9 +1,24 @@
 # Focus changer (patched fork)
 
 A fork of [martinhjartmyr/gnome-shell-extension-focus-changer](https://github.com/martinhjartmyr/gnome-shell-extension-focus-changer),
-carrying one fix that is not upstream yet: candidate windows that are fully
-covered by a window above them are no longer focus targets, and `_getCenterY`
-returns the actual centre of the rect. See `extension.js` and upstream issue #4.
+carrying one fix that is not upstream yet: a window that is hidden behind the
+windows above it is no longer a focus target, and `_getCenterY` returns the
+actual centre of the rect. See `extension.js` and upstream issue #4.
+
+Coverage is measured by area, not by containment: two half-tiles jointly hide a
+maximised window behind them without either one containing it, so the rect of
+each candidate has the rects above it subtracted, and less than
+`MIN_VISIBLE_FRACTION` of its own area left visible means it is skipped. Desktop
+and dock windows, and anything that keeps itself out of the window list, are not
+targets either -- Desktop Icons NG draws a desktop window per monitor, which
+would otherwise be a candidate wherever the desktop shows. One consequence worth
+knowing: from a maximised window that is on top, directional focus does nothing,
+because nothing else on that monitor is visible.
+
+`node test/selection.mjs` runs `extension.js` against stubbed shell globals and
+checks which window each direction picks, with no GNOME session involved. The
+shell imports an extension exactly once per session, so without it every mistake
+costs a logout to find.
 
 The `uuid` on this branch is `focus-changer@listcrawler`, not
 `focus-changer@heartmire`, so extensions.gnome.org cannot offer an update that

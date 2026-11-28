@@ -12,6 +12,10 @@ const SCHEMA_FOCUS_DOWN = 'focus-down';
 const SCHEMA_FOCUS_RIGHT = 'focus-right';
 const SCHEMA_FOCUS_LEFT = 'focus-left';
 
+// How much of a window must still be visible for it to count as a focus target,
+// as a fraction of its own area.
+const MIN_VISIBLE_FRACTION = 0.05;
+
 export default class FocusChanger extends Extension {
     constructor(metadata) {
         super(metadata);
@@ -275,28 +279,65 @@ export default class FocusChanger extends Extension {
         return bestCandidate;
     }
 
-    // A window completely covered by one above it in the stacking order is not
-    // something you can see, so it must not be a focus candidate: activate()
-    // raises as well as focuses, so picking one yanks an invisible window to
-    // the front. Geometry alone cannot tell the two apart -- a maximised window
-    // behind two half-tiles has its centre nearer the focused tile than the
-    // other tile does, so it wins every Super+L on looks alone.
+    // What is left of @rect after the part under @other is taken away: nothing,
+    // or up to four disjoint pieces (above, below, left, right of the overlap).
+    _subtract(rect, other) {
+        const r = rect.x + rect.width, b = rect.y + rect.height;
+        const or_ = other.x + other.width, ob = other.y + other.height;
+
+        if (or_ <= rect.x || other.x >= r || ob <= rect.y || other.y >= b)
+            return [rect];
+
+        const pieces = [];
+        if (other.y > rect.y)
+            pieces.push({x: rect.x, y: rect.y, width: rect.width, height: other.y - rect.y});
+        if (ob < b)
+            pieces.push({x: rect.x, y: ob, width: rect.width, height: b - ob});
+
+        const top = Math.max(rect.y, other.y), bottom = Math.min(b, ob);
+        if (other.x > rect.x)
+            pieces.push({x: rect.x, y: top, width: other.x - rect.x, height: bottom - top});
+        if (or_ < r)
+            pieces.push({x: or_, y: top, width: r - or_, height: bottom - top});
+
+        return pieces;
+    }
+
+    // A window you cannot see must not be a focus candidate: activate() raises
+    // as well as focuses, so picking one yanks an invisible window to the
+    // front. Containment is not enough of a test -- two half-tiles jointly hide
+    // a maximised window behind them without either one containing it -- so
+    // what is left visible is measured by area, which also absorbs the few
+    // pixels a window above can leave peeking out.
     _isCovered(window, stack) {
         const rect = window.get_frame_rect();
+        const area = rect.width * rect.height;
+        if (area <= 0) return true;
+
+        let visible = [{x: rect.x, y: rect.y, width: rect.width, height: rect.height}];
         for (let i = stack.indexOf(window) + 1; i < stack.length; i++) {
             const other = stack[i];
-            if (other.is_hidden() || other.get_monitor() !== window.get_monitor())
-                continue;
-            const o = other.get_frame_rect();
-            if (
-                o.x <= rect.x &&
-                o.y <= rect.y &&
-                o.x + o.width >= rect.x + rect.width &&
-                o.y + o.height >= rect.y + rect.height
-            )
-                return true;
+            if (other.get_monitor() !== window.get_monitor()) continue;
+
+            const above = other.get_frame_rect();
+            visible = visible.flatMap(piece => this._subtract(piece, above));
+            if (!visible.length) return true;
         }
-        return false;
+
+        const left = visible.reduce((sum, p) => sum + p.width * p.height, 0);
+        return left / area < MIN_VISIBLE_FRACTION;
+    }
+
+    // Only something you could alt-tab to is a focus target. Desktop Icons NG
+    // draws a desktop window per monitor, which is a window on the workspace
+    // like any other and would otherwise be a candidate wherever the desktop
+    // shows; the same goes for docks and for anything keeping itself out of
+    // the window list. They still count as cover when they are on top.
+    _isTarget(window) {
+        const type = window.get_window_type();
+        if (type === Meta.WindowType.DESKTOP || type === Meta.WindowType.DOCK)
+            return false;
+        return !window.is_skip_taskbar();
     }
 
     _getAllWindows(monitor) {
@@ -307,7 +348,10 @@ export default class FocusChanger extends Extension {
             windows.filter(w => w.is_hidden() === false)
         );
         return stack.filter(
-            w => w.get_monitor() === monitor && !this._isCovered(w, stack)
+            w =>
+                w.get_monitor() === monitor &&
+                this._isTarget(w) &&
+                !this._isCovered(w, stack)
         );
     }
 

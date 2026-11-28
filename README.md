@@ -1,4 +1,23 @@
-# Focus changer
+# Focus changer (patched fork)
+
+A fork of [martinhjartmyr/gnome-shell-extension-focus-changer](https://github.com/martinhjartmyr/gnome-shell-extension-focus-changer),
+carrying one fix that is not upstream yet: candidate windows that are fully
+covered by a window above them are no longer focus targets, and `_getCenterY`
+returns the actual centre of the rect. See `extension.js` and upstream issue #4.
+
+The `uuid` on this branch is `focus-changer@listcrawler`, not
+`focus-changer@heartmire`, so extensions.gnome.org cannot offer an update that
+would overwrite the patch. The dconf schema id and path are deliberately
+unchanged, so existing keybindings carry over. Enable only one of the two
+extensions at a time: both register the same accelerators.
+
+Installed by cloning this repository to
+`~/.local/share/gnome-shell/extensions/focus-changer@listcrawler` and logging
+out and back in. `schemas/gschemas.compiled` is committed, so no build step is
+needed; after editing the gschema XML, run `glib-compile-schemas schemas/`.
+
+The `skip-covered-windows` branch holds the fix alone, on top of upstream
+`main`, with no uuid rename — that is the branch to open a pull request from.
 
 Change focus between windows in all directions using your keyboard. The extension will first try to find a suitable window within the same monitor. If there is none, it will try to find one on the next monitor in that direction (in a multi-monitor setup).
 

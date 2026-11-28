@@ -134,7 +134,7 @@ export default class FocusChanger extends Extension {
     }
 
     _getCenterY(rect) {
-        return rect.y - rect.height / 2;
+        return rect.y + rect.height / 2;
     }
 
     _getBestCandidate(id, monitor, activeRect) {
@@ -275,11 +275,39 @@ export default class FocusChanger extends Extension {
         return bestCandidate;
     }
 
+    // A window completely covered by one above it in the stacking order is not
+    // something you can see, so it must not be a focus candidate: activate()
+    // raises as well as focuses, so picking one yanks an invisible window to
+    // the front. Geometry alone cannot tell the two apart -- a maximised window
+    // behind two half-tiles has its centre nearer the focused tile than the
+    // other tile does, so it wins every Super+L on looks alone.
+    _isCovered(window, stack) {
+        const rect = window.get_frame_rect();
+        for (let i = stack.indexOf(window) + 1; i < stack.length; i++) {
+            const other = stack[i];
+            if (other.is_hidden() || other.get_monitor() !== window.get_monitor())
+                continue;
+            const o = other.get_frame_rect();
+            if (
+                o.x <= rect.x &&
+                o.y <= rect.y &&
+                o.x + o.width >= rect.x + rect.width &&
+                o.y + o.height >= rect.y + rect.height
+            )
+                return true;
+        }
+        return false;
+    }
+
     _getAllWindows(monitor) {
         const workspace = this._workspaceManager.get_active_workspace();
         const windows = workspace.list_windows();
-        return windows.filter(
-            w => w.get_monitor() === monitor && w.is_hidden() === false
+        // Bottom-to-top, so anything after a window in the list is above it.
+        const stack = global.display.sort_windows_by_stacking(
+            windows.filter(w => w.is_hidden() === false)
+        );
+        return stack.filter(
+            w => w.get_monitor() === monitor && !this._isCovered(w, stack)
         );
     }
 

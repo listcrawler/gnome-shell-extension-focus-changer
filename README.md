@@ -38,3 +38,16 @@ git clone https://github.com/martinhjartmyr/gnome-shell-extension-focus-changer.
 gnome-extensions enable focus-changer@heartmire
 ```
 
+
+## Tests
+
+```
+node test/selection.mjs
+```
+
+Loads `extension.js` with the `gi://` imports stripped and stubbed shell
+globals in their place, then checks which window each direction picks for a
+set of layouts. No GNOME session is involved, which matters because the shell
+imports an extension exactly once per session: without it, every mistake costs
+a logout to find, and a syntax check does not catch a method that is
+referenced but no longer defined.
